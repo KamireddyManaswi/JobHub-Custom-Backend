@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-
+import API_URL from "../config";
 function Register() {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -75,7 +75,7 @@ function Register() {
     try {
       setLoading(true);
 
-      const response = await fetch("http://localhost:5000/api/auth/signup", {
+      const response = await fetch(`${API_URL}/api/auth/signup`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -102,7 +102,7 @@ function Register() {
       console.error("Registration failed:", err);
       setError(
         err.message === "Failed to fetch"
-          ? "Cannot connect to the server. Make sure your backend is running on port 5000."
+          ? "Cannot connect to the server. Please try again later."
           : err.message || "Unable to create your account."
       );
     } finally {

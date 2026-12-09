@@ -1,7 +1,7 @@
 
 import { useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-
+import API_URL from "../config";
 function ResetPassword() {
   const navigate = useNavigate();
   const location = useLocation();
@@ -67,7 +67,7 @@ function ResetPassword() {
       setLoading(true);
 
       const response = await fetch(
-        "http://localhost:5000/api/auth/reset-password",
+        `${API_URL}/api/auth/reset-password`,
         {
           method: "POST",
           headers: {

@@ -1,7 +1,7 @@
 
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-
+import API_URL from "../config";
 function EditJob() {
   const { jobId } = useParams();
   const navigate = useNavigate();
@@ -39,7 +39,7 @@ function EditJob() {
         }
 
         const response = await fetch(
-          `http://localhost:5000/api/jobs/${jobId}`,
+         `${API_URL}/api/jobs/${jobId}`,
           {
             headers: {
               Authorization: `Bearer ${token}`,
@@ -109,7 +109,7 @@ function EditJob() {
       }
 
       const response = await fetch(
-        `http://localhost:5000/api/jobs/${jobId}`,
+       `${API_URL}/api/jobs/${jobId}`,
         {
           method: "PATCH",
           headers: {

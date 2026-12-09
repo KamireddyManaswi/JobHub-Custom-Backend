@@ -1,7 +1,7 @@
 
 import { useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-
+import API_URL from "../config";
 function VerifyOTP() {
   const navigate = useNavigate();
   const location = useLocation();
@@ -30,7 +30,7 @@ function VerifyOTP() {
       setLoading(true);
 
       const response = await fetch(
-        "http://localhost:5000/api/auth/verify-reset-otp",
+        `${API_URL}/api/auth/verify-reset-otp`,
         {
           method: "POST",
           headers: {

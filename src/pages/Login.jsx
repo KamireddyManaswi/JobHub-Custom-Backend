@@ -5,7 +5,7 @@ import {
   GoogleOAuthProvider,
   GoogleLogin,
 } from "@react-oauth/google";
-
+import API_URL from "../config";
 function LoginContent() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -68,7 +68,7 @@ function LoginContent() {
       setLoading(true);
 
       const response = await fetch(
-        "http://localhost:5000/api/auth/login",
+       `${API_URL}/api/auth/login`,
         {
           method: "POST",
           headers: {
@@ -94,7 +94,7 @@ function LoginContent() {
 
       setError(
         err.message === "Failed to fetch"
-          ? "Cannot connect to the server. Make sure your backend is running on port 5000."
+          ? "Cannot connect to the server. Please try again later."
           : err.message || "Unable to sign in."
       );
     } finally {
@@ -116,7 +116,7 @@ function LoginContent() {
       }
 
       const response = await fetch(
-        "http://localhost:5000/api/auth/google",
+       `${API_URL}/api/auth/google`,
         {
           method: "POST",
           headers: {
