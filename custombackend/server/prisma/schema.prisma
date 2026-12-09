@@ -1,0 +1,270 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+// ========================================
+// ENUMS
+// ========================================
+
+enum ApplicationStatus {
+  Applied
+  Interview
+  Offer
+  Rejected
+}
+
+enum UserRole {
+  jobSeeker
+  employer
+}
+
+enum JobApplicationStatus {
+  pending
+  selected
+  rejected
+}
+
+// ========================================
+// USER
+// ========================================
+
+model User {
+  id                 String              @id @default(cuid())
+  name               String
+  email              String              @unique
+  password           String
+  role               UserRole            @default(jobSeeker)
+  passwordResetToken PasswordResetToken?
+  // Basic profile information
+  phone              String              @default("")
+  location           String              @default("")
+  bio                String              @default("")
+  skills             String              @default("")
+  education          String              @default("")
+  resumeUrl          String              @default("")
+  photoURL           String              @default("")
+  // Enhanced job seeker profile
+  headline           String              @default("")
+  experience         String              @default("")
+  projects           String              @default("") @db.Text
+  certifications     String              @default("") @db.Text
+  linkedinUrl        String              @default("")
+  githubUrl          String              @default("")
+  portfolioUrl       String              @default("")
+  graduationYear     Int?
+
+  // Candidate profile privacy
+  profileVisibility Boolean @default(false)
+
+  // Enhanced employer profile
+  industry           String @default("")
+  companyLocation    String @default("")
+  // Employer profile information
+  companyName        String @default("")
+  companyWebsite     String @default("")
+  companyDescription String @default("")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Existing basic application tracker
+  applications Application[]
+
+  // Job portal relationships
+  postedJobs            Job[]            @relation("EmployerJobs")
+  submittedApplications JobApplication[] @relation("ApplicantApplications")
+  receivedApplications  JobApplication[] @relation("EmployerApplications")
+  savedJobs             SavedJob[]
+  notifications         Notification[]
+}
+
+// ========================================
+// EXISTING APPLICATION TRACKER
+// Keep this model for backward compatibility
+// ========================================
+
+model Application {
+  id          String            @id @default(cuid())
+  userId      String
+  company     String
+  role        String
+  status      ApplicationStatus @default(Applied)
+  dateApplied DateTime          @default(now())
+  resumeUrl   String            @default("")
+  notes       String            @default("")
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+}
+
+// ========================================
+// JOB
+// ========================================
+
+model Job {
+  id          String @id @default(cuid())
+  title       String
+  company     String
+  description String @db.Text
+
+  // Location
+  location String
+  city     String
+  state    String
+  country  String @default("India")
+
+  // Job information
+  type      String @default("Full Time")
+  salaryMin Int
+  salaryMax Int
+  salary    String
+  skills    String @db.Text
+
+  // Job status
+  status String @default("active")
+
+  // Employer
+  employerId String
+  employer   User   @relation("EmployerJobs", fields: [employerId], references: [id], onDelete: Cascade)
+
+  applications  JobApplication[]
+  savedBy       SavedJob[]
+  notifications Notification[]
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+
+  @@index([employerId, status])
+  @@index([status, createdAt])
+}
+
+// ========================================
+// JOB APPLICATION
+// ========================================
+
+model JobApplication {
+  id String @id @default(cuid())
+
+  // Job relationship
+  jobId String
+  job   Job    @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  // Applicant relationship
+  applicantId String
+  applicant   User   @relation("ApplicantApplications", fields: [applicantId], references: [id], onDelete: Cascade)
+
+  // Employer relationship
+  employerId String
+  employer   User   @relation("EmployerApplications", fields: [employerId], references: [id], onDelete: Cascade)
+
+  // Job details saved at application time
+  jobTitle String @default("")
+  company  String @default("")
+  location String @default("")
+
+  // Applicant details
+  applicantName  String
+  applicantEmail String
+  phone          String
+  education      String
+  experience     String @default("")
+  skills         String @db.Text
+
+  // Resume
+  resumeLink String
+  resumeName String?
+  resumeType String?
+  resumeSize Int?
+
+  // Cover letter
+  coverLetter String @default("") @db.Text
+
+  // Application status
+  status JobApplicationStatus @default(pending)
+
+  appliedAt DateTime @default(now())
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Prevent duplicate applications to the same job
+  @@unique([jobId, applicantId])
+  @@index([applicantId, appliedAt])
+  @@index([employerId, appliedAt])
+  @@index([jobId, status])
+}
+
+// ========================================
+// SAVED JOB
+// ========================================
+
+model SavedJob {
+  id String @id @default(cuid())
+
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  jobId String
+  job   Job    @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  // One user can save a particular job only once
+  @@unique([userId, jobId])
+  @@index([userId, createdAt])
+}
+
+// ========================================
+// PASSWORD RESET TOKEN
+// ========================================
+
+model PasswordResetToken {
+  id         String    @id @default(cuid())
+  userId     String    @unique
+  tokenHash  String    @unique
+  expiresAt  DateTime
+  attempts   Int       @default(0)
+  verifiedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([expiresAt])
+}
+
+// ========================================
+// NOTIFICATION
+// ========================================
+
+model Notification {
+  id String @id @default(cuid())
+
+  // User receiving the notification
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  // Notification content
+  title   String
+  message String
+  type    String @default("application_status")
+
+  // Read/unread tracking
+  isRead Boolean @default(false)
+
+  // Optional link to related application
+  link String @default("")
+
+  createdAt DateTime @default(now())
+  job       Job?     @relation(fields: [jobId], references: [id])
+  jobId     String?
+
+  @@index([userId, createdAt])
+  @@index([userId, isRead])
+}
