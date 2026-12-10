@@ -27,6 +27,7 @@ function generateToken(userId) {
     { expiresIn: "7d" }
   );
 }
+
 // ============================================
 // PASSWORD VALIDATION
 // ============================================
@@ -54,6 +55,7 @@ function validatePassword(password) {
 
   return null;
 }
+
 // ============================================
 // EMAIL TRANSPORTER
 // ============================================
@@ -80,7 +82,7 @@ function hashResetToken(value) {
 }
 
 // ============================================
-// OTP REQUEST RATE LIMITERS
+// PASSWORD RESET RATE LIMITERS
 // ============================================
 
 // Maximum 10 password-reset requests per IP in 15 minutes.
@@ -97,6 +99,41 @@ const forgotPasswordIpLimiter = rateLimit({
 
 // Maximum 3 password-reset requests for the same email in 15 minutes.
 const forgotPasswordEmailLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 3,
+  keyGenerator: (req) => {
+    const email = req.body?.email;
+
+    return typeof email === "string"
+      ? email.trim().toLowerCase()
+      : "invalid-email";
+  },
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    message:
+      "Too many OTP requests for this email. Please try again after 15 minutes.",
+  },
+});
+
+// ============================================
+// REGISTRATION OTP RATE LIMITERS
+// ============================================
+
+// Maximum 10 registration OTP requests per IP in 15 minutes.
+const registrationOtpIpLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    message:
+      "Too many verification requests. Please try again after 15 minutes.",
+  },
+});
+
+// Maximum 3 registration OTP requests for the same email in 15 minutes.
+const registrationOtpEmailLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: 3,
   keyGenerator: (req) => {
@@ -147,9 +184,7 @@ router.post(
       }
 
       const otp = crypto.randomInt(100000, 1000000).toString();
-
       const tokenHash = hashResetToken(otp);
-
       const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
 
       await prisma.passwordResetToken.deleteMany({
@@ -246,7 +281,6 @@ JobHub Team`,
       return res.json({
         message: genericMessage,
       });
-
     } catch (error) {
       console.error("Forgot password error:", error);
 
@@ -366,7 +400,6 @@ router.post("/verify-reset-otp", async (req, res) => {
       message: "OTP verified successfully",
       resetToken,
     });
-
   } catch (error) {
     console.error("Verify OTP error:", error);
 
@@ -398,11 +431,11 @@ router.post("/reset-password", async (req, res) => {
 
     const passwordError = validatePassword(newPassword);
 
-if (passwordError) {
-  return res.status(400).json({
-    message: passwordError,
-  });
-}
+    if (passwordError) {
+      return res.status(400).json({
+        message: passwordError,
+      });
+    }
 
     const tokenHash = hashResetToken(resetToken);
 
@@ -443,7 +476,6 @@ if (passwordError) {
       message:
         "Password reset successfully. Please login with your new password.",
     });
-
   } catch (error) {
     console.error("Reset password error:", error);
 
@@ -476,7 +508,6 @@ router.post("/google", async (req, res) => {
       });
     }
 
-    // Verify the Google ID token on the backend.
     const ticket = await googleClient.verifyIdToken({
       idToken: credential,
       audience: process.env.GOOGLE_CLIENT_ID,
@@ -496,15 +527,12 @@ router.post("/google", async (req, res) => {
 
     const normalizedEmail = payload.email.trim().toLowerCase();
 
-    // Find an existing JobHub account.
     let user = await prisma.user.findUnique({
       where: { email: normalizedEmail },
     });
 
-    // Create a new account if the email does not exist.
     if (!user) {
       const randomPassword = crypto.randomBytes(32).toString("hex");
-
       const hashedPassword = await bcrypt.hash(randomPassword, 12);
 
       try {
@@ -517,7 +545,6 @@ router.post("/google", async (req, res) => {
           },
         });
       } catch (createError) {
-        // Handle simultaneous account creation.
         if (createError.code === "P2002") {
           user = await prisma.user.findUnique({
             where: { email: normalizedEmail },
@@ -534,7 +561,6 @@ router.post("/google", async (req, res) => {
       });
     }
 
-    // Generate JobHub JWT.
     const token = generateToken(user.id);
 
     return res.json({
@@ -547,7 +573,6 @@ router.post("/google", async (req, res) => {
       },
       token,
     });
-
   } catch (error) {
     console.error("Google login error:", error);
 
@@ -559,110 +584,437 @@ router.post("/google", async (req, res) => {
 
 // ============================================
 // POST /api/auth/signup
-// Register a new user
+// Send registration verification OTP
 // ============================================
 
-router.post("/signup", async (req, res) => {
-  try {
-    const {
-      name,
-      email,
-      password,
-      role = "jobSeeker",
-    } = req.body;
+router.post(
+  "/signup",
+  async (req, res) => {
+    try {
+      const {
+        name,
+        email,
+        password,
+        role = "jobSeeker",
+      } = req.body;
 
-    if (!["jobSeeker", "employer"].includes(role)) {
-      return res.status(400).json({
-        message: "Invalid user role",
+      if (!["jobSeeker", "employer"].includes(role)) {
+        return res.status(400).json({
+          message: "Invalid user role",
+        });
+      }
+
+      if (
+        typeof name !== "string" ||
+        typeof email !== "string" ||
+        typeof password !== "string"
+      ) {
+        return res.status(400).json({
+          message: "Name, email and password are required",
+        });
+      }
+
+      const normalizedName = name.trim();
+      const normalizedEmail = email.trim().toLowerCase();
+
+      if (
+        normalizedName.length < 2 ||
+        normalizedName.length > 80
+      ) {
+        return res.status(400).json({
+          message: "Name must contain 2 to 80 characters",
+        });
+      }
+
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+        return res.status(400).json({
+          message: "Please provide a valid email address",
+        });
+      }
+
+      const passwordError = validatePassword(password);
+
+      if (passwordError) {
+        return res.status(400).json({
+          message: passwordError,
+        });
+      }
+
+      const existingUser = await prisma.user.findUnique({
+        where: { email: normalizedEmail },
+      });
+
+      if (existingUser) {
+        return res.status(409).json({
+          message: "Email is already registered",
+        });
+      }
+
+      const hashedPassword = await bcrypt.hash(password, 12);
+      const otp = crypto.randomInt(100000, 1000000).toString();
+      const otpHash = hashResetToken(otp);
+      const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
+
+      await prisma.registrationVerification.upsert({
+        where: { email: normalizedEmail },
+        update: {
+          name: normalizedName,
+          passwordHash: hashedPassword,
+          role,
+          otpHash,
+          expiresAt,
+          attempts: 0,
+        },
+        create: {
+          name: normalizedName,
+          email: normalizedEmail,
+          passwordHash: hashedPassword,
+          role,
+          otpHash,
+          expiresAt,
+          attempts: 0,
+        },
+      });
+
+      try {
+        await transporter.sendMail({
+          from: process.env.EMAIL_FROM,
+          to: normalizedEmail,
+          subject: "Verify Your JobHub Account",
+
+          text: `Hello ${normalizedName},
+
+Welcome to JobHub!
+
+Your email verification code is:
+
+${otp}
+
+This code expires in 10 minutes.
+
+If you did not request this email, please ignore it.
+
+Thanks,
+JobHub Team`,
+
+          html: `
+            <div style="
+              font-family: Arial, sans-serif;
+              max-width: 550px;
+              margin: auto;
+              padding: 25px;
+              border: 1px solid #e5e7eb;
+              border-radius: 10px;
+            ">
+              <h2 style="color: #2563eb;">
+                Welcome to JobHub!
+              </h2>
+
+              <p>Hello ${normalizedName},</p>
+
+              <p>
+                Please verify your email address using this
+                six-digit verification code:
+              </p>
+
+              <div style="
+                background: #eff6ff;
+                padding: 18px;
+                text-align: center;
+                border-radius: 8px;
+                margin: 20px 0;
+              ">
+                <h1 style="
+                  color: #2563eb;
+                  letter-spacing: 8px;
+                  margin: 0;
+                ">
+                  ${otp}
+                </h1>
+              </div>
+
+              <p>
+                This code expires in
+                <strong>10 minutes</strong>.
+              </p>
+
+              <p>Thanks,<br />JobHub Team</p>
+            </div>
+          `,
+        });
+      } catch (emailError) {
+        await prisma.registrationVerification.deleteMany({
+          where: { email: normalizedEmail },
+        });
+
+        throw emailError;
+      }
+
+      return res.status(200).json({
+        message: "Verification code sent to your email.",
+        email: normalizedEmail,
+      });
+    } catch (error) {
+      console.error("Signup OTP error:", error);
+
+      return res.status(500).json({
+        message: "Unable to send verification code. Please try again.",
       });
     }
+  }
+);
+
+// ============================================
+// POST /api/auth/resend-registration-otp
+// Resend registration verification OTP
+// ============================================
+
+router.post(
+  "/resend-registration-otp",
+  registrationOtpIpLimiter,
+  registrationOtpEmailLimiter,
+  async (req, res) => {
+    try {
+      const { email } = req.body;
+
+      if (typeof email !== "string" || !email.trim()) {
+        return res.status(400).json({
+          message: "Please provide a valid email address.",
+        });
+      }
+
+      const normalizedEmail = email.trim().toLowerCase();
+
+      const verification =
+        await prisma.registrationVerification.findUnique({
+          where: { email: normalizedEmail },
+        });
+
+      // Do not reveal whether a pending registration exists.
+      if (!verification) {
+        return res.json({
+          message:
+            "If a pending registration exists, a new verification code has been sent.",
+        });
+      }
+
+      const otp = crypto.randomInt(100000, 1000000).toString();
+      const otpHash = hashResetToken(otp);
+      const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
+
+      await prisma.registrationVerification.update({
+        where: { email: normalizedEmail },
+        data: {
+          otpHash,
+          expiresAt,
+          attempts: 0,
+        },
+      });
+
+      await transporter.sendMail({
+        from: process.env.EMAIL_FROM,
+        to: normalizedEmail,
+        subject: "Your New JobHub Verification Code",
+
+        text: `Hello ${verification.name},
+
+Your new JobHub email verification code is:
+
+${otp}
+
+This code expires in 10 minutes.
+
+If you did not request this code, please ignore this email.
+
+Thanks,
+JobHub Team`,
+
+        html: `
+          <div style="
+            font-family: Arial, sans-serif;
+            max-width: 550px;
+            margin: auto;
+            padding: 25px;
+            border: 1px solid #e5e7eb;
+            border-radius: 10px;
+          ">
+            <h2 style="color: #2563eb;">
+              JobHub Email Verification
+            </h2>
+
+            <p>Hello ${verification.name},</p>
+
+            <p>
+              Here is your new six-digit email verification code:
+            </p>
+
+            <div style="
+              background: #eff6ff;
+              padding: 18px;
+              text-align: center;
+              border-radius: 8px;
+              margin: 20px 0;
+            ">
+              <h1 style="
+                color: #2563eb;
+                letter-spacing: 8px;
+                margin: 0;
+              ">
+                ${otp}
+              </h1>
+            </div>
+
+            <p>This code expires in <strong>10 minutes</strong>.</p>
+
+            <p>Thanks,<br />JobHub Team</p>
+          </div>
+        `,
+      });
+
+      return res.json({
+        message: "A new verification code has been sent to your email.",
+      });
+    } catch (error) {
+      console.error("Resend registration OTP error:", error);
+
+      return res.status(500).json({
+        message: "Unable to resend verification code. Please try again.",
+      });
+    }
+  }
+);
+
+// ============================================
+// POST /api/auth/verify-registration-otp
+// Verify OTP and create the actual user account
+// ============================================
+
+router.post("/verify-registration-otp", async (req, res) => {
+  try {
+    const { email, otp } = req.body;
 
     if (
-      typeof name !== "string" ||
       typeof email !== "string" ||
-      typeof password !== "string"
+      typeof otp !== "string" ||
+      !email.trim() ||
+      !/^\d{6}$/.test(otp)
     ) {
       return res.status(400).json({
-        message: "Name, email and password are required",
+        message: "Please provide a valid email and six-digit OTP",
       });
     }
 
-    const normalizedName = name.trim();
     const normalizedEmail = email.trim().toLowerCase();
 
-    if (!normalizedName || !normalizedEmail || !password) {
-      return res.status(400).json({
-        message: "All fields are required",
-      });
-    }
-
-    if (normalizedName.length > 80) {
-      return res.status(400).json({
-        message: "Name must be 80 characters or fewer",
-      });
-    }
-
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
-      return res.status(400).json({
-        message: "Please provide a valid email address",
-      });
-    }
-
-    const passwordError = validatePassword(password);
-
-if (passwordError) {
-  return res.status(400).json({
-    message: passwordError,
-  });
-}
-
-    const existingUser = await prisma.user.findUnique({
+    const verification = await prisma.registrationVerification.findUnique({
       where: { email: normalizedEmail },
     });
 
-    if (existingUser) {
-      return res.status(409).json({
-        message: "Email is already registered",
+    if (!verification) {
+      return res.status(400).json({
+        message: "No pending registration found. Please register again.",
       });
     }
 
-    const hashedPassword = await bcrypt.hash(password, 12);
+    if (verification.expiresAt <= new Date()) {
+      await prisma.registrationVerification.deleteMany({
+        where: { email: normalizedEmail },
+      });
 
-    const user = await prisma.user.create({
-      data: {
-        name: normalizedName,
-        email: normalizedEmail,
-        password: hashedPassword,
-        role,
-      },
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        role: true,
-        createdAt: true,
-      },
+      return res.status(400).json({
+        message: "Verification code expired. Please register again.",
+      });
+    }
+
+    if (verification.attempts >= 5) {
+      await prisma.registrationVerification.deleteMany({
+        where: { email: normalizedEmail },
+      });
+
+      return res.status(429).json({
+        message: "Too many incorrect attempts. Please register again.",
+      });
+    }
+
+    const submittedHash = hashResetToken(otp);
+
+    if (submittedHash !== verification.otpHash) {
+      const updated = await prisma.registrationVerification.update({
+        where: { id: verification.id },
+        data: {
+          attempts: { increment: 1 },
+        },
+      });
+
+      if (updated.attempts >= 5) {
+        await prisma.registrationVerification.deleteMany({
+          where: { email: normalizedEmail },
+        });
+
+        return res.status(429).json({
+          message: "Too many incorrect attempts. Please register again.",
+        });
+      }
+
+      return res.status(400).json({
+        message: "Incorrect verification code",
+        attemptsRemaining: 5 - updated.attempts,
+      });
+    }
+
+    const user = await prisma.$transaction(async (tx) => {
+      const existingUser = await tx.user.findUnique({
+        where: { email: normalizedEmail },
+      });
+
+      if (existingUser) {
+        throw new Error("EMAIL_ALREADY_REGISTERED");
+      }
+
+      const createdUser = await tx.user.create({
+        data: {
+          name: verification.name,
+          email: verification.email,
+          password: verification.passwordHash,
+          role: verification.role,
+        },
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          role: true,
+          createdAt: true,
+        },
+      });
+
+      await tx.registrationVerification.delete({
+        where: { id: verification.id },
+      });
+
+      return createdUser;
     });
 
     const token = generateToken(user.id);
 
     return res.status(201).json({
-      message: "Account created successfully",
+      message: "Email verified and account created successfully!",
       user,
       token,
     });
-
   } catch (error) {
-    if (error.code === "P2002") {
+    if (
+      error.message === "EMAIL_ALREADY_REGISTERED" ||
+      error.code === "P2002"
+    ) {
       return res.status(409).json({
         message: "Email is already registered",
       });
     }
 
-    console.error("Signup error:", error);
+    console.error("Registration OTP verification error:", error);
 
     return res.status(500).json({
-      message: "Unable to create account",
+      message: "Unable to verify email. Please try again.",
     });
   }
 });
@@ -722,12 +1074,78 @@ router.post("/login", async (req, res) => {
       },
       token,
     });
-
   } catch (error) {
     console.error("Login error:", error);
 
     return res.status(500).json({
       message: "Unable to login",
+    });
+  }
+});
+
+// ============================================
+// DELETE /api/auth/delete-account
+// Permanently delete the logged-in user's account
+// ============================================
+
+router.delete("/delete-account", requireAuth, async (req, res) => {
+  try {
+    const { confirmation, email } = req.body;
+
+    if (confirmation !== "DELETE") {
+      return res.status(400).json({
+        message: 'Please type "DELETE" to confirm account deletion.',
+      });
+    }
+
+    if (typeof email !== "string" || !email.trim()) {
+      return res.status(400).json({
+        message: "Please enter your registered email address.",
+      });
+    }
+
+    const normalizedEmail = email.trim().toLowerCase();
+
+    const user = await prisma.user.findUnique({
+      where: { id: req.userId },
+      select: {
+        id: true,
+        email: true,
+      },
+    });
+
+    if (!user) {
+      return res.status(404).json({
+        message: "Account not found.",
+      });
+    }
+
+    if (user.email.toLowerCase() !== normalizedEmail) {
+      return res.status(400).json({
+        message: "The email address does not match your account.",
+      });
+    }
+
+    await prisma.$transaction(async (tx) => {
+      // Delete any pending registration verification for this email.
+      await tx.registrationVerification.deleteMany({
+        where: { email: normalizedEmail },
+      });
+
+      // Related records are deleted through database cascade rules.
+      await tx.user.delete({
+        where: { id: user.id },
+      });
+    });
+
+    return res.json({
+      message: "Your JobHub account has been permanently deleted.",
+    });
+  } catch (error) {
+    console.error("Delete account error:", error);
+
+    return res.status(500).json({
+      message: "Unable to delete your account. Please try again.",
     });
   }
 });
@@ -754,16 +1172,16 @@ router.get("/me", requireAuth, async (req, res) => {
         resumeUrl: true,
         photoURL: true,
         headline: true,
-experience: true,
-projects: true,
-certifications: true,
-linkedinUrl: true,
-githubUrl: true,
-portfolioUrl: true,
-graduationYear: true,
-profileVisibility: true,
-industry: true,
-companyLocation: true,
+        experience: true,
+        projects: true,
+        certifications: true,
+        linkedinUrl: true,
+        githubUrl: true,
+        portfolioUrl: true,
+        graduationYear: true,
+        profileVisibility: true,
+        industry: true,
+        companyLocation: true,
         companyName: true,
         companyWebsite: true,
         companyDescription: true,
@@ -778,7 +1196,6 @@ companyLocation: true,
     }
 
     return res.json({ user });
-
   } catch (error) {
     console.error("Fetch user error:", error);
 
@@ -793,10 +1210,8 @@ companyLocation: true,
 // Update logged-in user's profile
 // ============================================
 
-
 router.patch("/me", requireAuth, async (req, res) => {
   try {
-    // Find the logged-in user's role
     const currentUser = await prisma.user.findUnique({
       where: { id: req.userId },
       select: { role: true },
@@ -808,7 +1223,7 @@ router.patch("/me", requireAuth, async (req, res) => {
       });
     }
 
-    // Fields shared by both roles
+    // Fields shared by both roles.
     const commonFields = [
       "name",
       "phone",
@@ -817,7 +1232,7 @@ router.patch("/me", requireAuth, async (req, res) => {
       "photoURL",
     ];
 
-    // Fields only job seekers can update
+    // Fields only job seekers can update.
     const jobSeekerFields = [
       "headline",
       "experience",
@@ -833,7 +1248,7 @@ router.patch("/me", requireAuth, async (req, res) => {
       "profileVisibility",
     ];
 
-    // Fields only employers can update
+    // Fields only employers can update.
     const employerFields = [
       "companyName",
       "companyWebsite",
@@ -934,7 +1349,7 @@ router.patch("/me", requireAuth, async (req, res) => {
         resumeUrl: true,
         photoURL: true,
 
-        // Job seeker profile
+        // Job seeker profile.
         headline: true,
         experience: true,
         projects: true,
@@ -945,7 +1360,7 @@ router.patch("/me", requireAuth, async (req, res) => {
         graduationYear: true,
         profileVisibility: true,
 
-        // Employer profile
+        // Employer profile.
         companyName: true,
         companyWebsite: true,
         companyDescription: true,
@@ -960,7 +1375,6 @@ router.patch("/me", requireAuth, async (req, res) => {
       message: "Profile updated successfully",
       user: updatedUser,
     });
-
   } catch (error) {
     console.error("Update profile error:", error);
 
@@ -969,6 +1383,5 @@ router.patch("/me", requireAuth, async (req, res) => {
     });
   }
 });
-
 
 export default router;

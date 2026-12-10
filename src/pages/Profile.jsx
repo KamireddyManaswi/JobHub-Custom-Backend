@@ -1,7 +1,6 @@
 
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-
 import API_URL from "../config";
 
 function Profile() {
@@ -39,6 +38,12 @@ function Profile() {
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
 
+  // Delete account states
+  const [showDeleteDialog, setShowDeleteDialog] = useState(false);
+  const [deleteEmail, setDeleteEmail] = useState("");
+  const [deleteConfirmation, setDeleteConfirmation] = useState("");
+  const [deleting, setDeleting] = useState(false);
+
   const token = localStorage.getItem("token");
 
   // LOAD PROFILE
@@ -52,11 +57,11 @@ function Profile() {
 
       try {
         const response = await fetch(`${API_URL}/api/auth/me`, {
-  method: "GET",
-  headers: {
-    Authorization: `Bearer ${token}`,
-  },
-});
+          method: "GET",
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        });
 
         const data = await response.json();
 
@@ -290,6 +295,63 @@ function Profile() {
     }
   };
 
+  // DELETE ACCOUNT
+  const handleDeleteAccount = async (e) => {
+    e.preventDefault();
+
+    setError("");
+
+    if (deleteEmail.trim().toLowerCase() !== profile.email.toLowerCase()) {
+      setError("The email address does not match your account.");
+      return;
+    }
+
+    if (deleteConfirmation !== "DELETE") {
+      setError('Please type "DELETE" exactly to confirm.');
+      return;
+    }
+
+    try {
+      setDeleting(true);
+
+      const response = await fetch(
+        `${API_URL}/api/auth/delete-account`,
+        {
+          method: "DELETE",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            email: deleteEmail,
+            confirmation: deleteConfirmation,
+          }),
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.message || "Unable to delete account.");
+      }
+
+      localStorage.removeItem("token");
+      localStorage.removeItem("user");
+
+      navigate("/login", {
+        replace: true,
+        state: {
+          message: "Your JobHub account has been permanently deleted.",
+        },
+      });
+    } catch (err) {
+      console.error("Delete account error:", err);
+      setError(err.message || "Unable to delete account.");
+    } finally {
+      setDeleting(false);
+    }
+  };
+
   // BACK TO DASHBOARD
   const handleBack = () => {
     navigate(role === "employer" ? "/employer" : "/job-seeker");
@@ -354,7 +416,6 @@ function Profile() {
 
   return (
     <div className="min-h-screen bg-slate-50">
-
       {/* NAVBAR */}
       <nav className="bg-white border-b border-slate-200">
         <div className="max-w-6xl mx-auto px-6 py-4 flex items-center justify-between">
@@ -375,12 +436,9 @@ function Profile() {
       </nav>
 
       <main className="max-w-4xl mx-auto px-6 py-10">
-
         {/* HEADING */}
         <div className="mb-8">
-          <h1 className="text-3xl font-bold text-slate-900">
-            My Profile
-          </h1>
+          <h1 className="text-3xl font-bold text-slate-900">My Profile</h1>
           <p className="text-slate-500 mt-2">
             Manage your personal and professional information.
           </p>
@@ -400,12 +458,9 @@ function Profile() {
         )}
 
         <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-
-          {/* SINGLE PROFILE HEADER */}
+          {/* PROFILE HEADER */}
           <div className="bg-gradient-to-r from-blue-600 to-blue-500 px-8 py-8">
             <div className="flex flex-col sm:flex-row items-center gap-5">
-
-              {/* PROFILE IMAGE */}
               <div className="w-28 h-28 rounded-full bg-white flex items-center justify-center overflow-hidden border-4 border-white/50 shrink-0">
                 {profile.photoURL ? (
                   <img
@@ -422,19 +477,14 @@ function Profile() {
                 )}
               </div>
 
-              {/* USER DETAILS */}
               <div className="text-white text-center sm:text-left">
                 <h2 className="text-2xl font-bold">
                   {profile.name || "Your Name"}
                 </h2>
 
-                <p className="text-blue-100 mt-1">
-                  {profile.email}
-                </p>
+                <p className="text-blue-100 mt-1">{profile.email}</p>
 
-                <p className="text-blue-100 text-sm mt-1">
-                  {roleLabel}
-                </p>
+                <p className="text-blue-100 text-sm mt-1">{roleLabel}</p>
 
                 {role === "jobSeeker" && profile.headline && (
                   <p className="text-blue-100 text-sm mt-2">
@@ -442,10 +492,8 @@ function Profile() {
                   </p>
                 )}
 
-                {/* UPLOAD PROFILE PICTURE */}
                 <label className="inline-block mt-3 px-4 py-2 bg-white text-blue-600 text-sm font-semibold rounded-lg cursor-pointer hover:bg-blue-50 transition">
                   Upload Profile Picture
-
                   <input
                     type="file"
                     accept="image/*"
@@ -481,10 +529,8 @@ function Profile() {
             </div>
           </div>
 
-          {/* FORM */}
+          {/* PROFILE FORM */}
           <form onSubmit={handleSave} className="p-8 space-y-8">
-
-            {/* BASIC INFORMATION */}
             <section>
               <h3 className="text-lg font-semibold text-slate-900 mb-4">
                 Basic Information
@@ -544,7 +590,6 @@ function Profile() {
               </div>
             </section>
 
-            {/* ABOUT */}
             <section>
               <h3 className="text-lg font-semibold text-slate-900 mb-4">
                 About
@@ -561,7 +606,7 @@ function Profile() {
               />
             </section>
 
-            {/* JOB SEEKER */}
+            {/* JOB SEEKER FIELDS */}
             {role === "jobSeeker" && (
               <>
                 <section>
@@ -725,7 +770,6 @@ function Profile() {
                   </div>
                 </section>
 
-                {/* PUBLIC PROFILE VISIBILITY */}
                 <section className="rounded-xl border border-blue-200 bg-blue-50 p-5">
                   <h3 className="text-lg font-semibold text-slate-900">
                     Public Profile Visibility
@@ -763,7 +807,7 @@ function Profile() {
               </>
             )}
 
-            {/* EMPLOYER */}
+            {/* EMPLOYER FIELDS */}
             {role === "employer" && (
               <section>
                 <h3 className="text-lg font-semibold text-slate-900 mb-4">
@@ -837,7 +881,7 @@ function Profile() {
               </section>
             )}
 
-            {/* SAVE */}
+            {/* SAVE PROFILE */}
             <div className="pt-4 border-t border-slate-200">
               <button
                 type="submit"
@@ -847,10 +891,122 @@ function Profile() {
                 {saving ? "Saving..." : "Save Profile"}
               </button>
             </div>
-
           </form>
+
+          {/* DANGER ZONE */}
+          <div className="mx-8 mb-8 border-t border-red-200 pt-6">
+            <h3 className="text-lg font-semibold text-red-700">
+              Danger Zone
+            </h3>
+
+            <p className="text-sm text-slate-600 mt-2 mb-4">
+              Permanently delete your JobHub account and associated database
+              records. This action cannot be undone.
+            </p>
+
+            <button
+              type="button"
+              onClick={() => {
+                setError("");
+                setDeleteEmail("");
+                setDeleteConfirmation("");
+                setShowDeleteDialog(true);
+              }}
+              className="px-6 py-3 bg-red-600 hover:bg-red-700 text-white font-semibold rounded-lg transition"
+            >
+              Delete Account
+            </button>
+          </div>
         </div>
       </main>
+
+      {/* DELETE CONFIRMATION DIALOG */}
+      {showDeleteDialog && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center px-4 py-6">
+          <div className="bg-white w-full max-w-md rounded-2xl shadow-xl p-6">
+            <h2 className="text-xl font-bold text-red-700">
+              Delete your account?
+            </h2>
+
+            <p className="text-sm text-slate-600 mt-3">
+              This permanently deletes your account. Your saved jobs,
+              notifications and related applications will also be deleted.
+            </p>
+
+            {role === "employer" && (
+              <p className="text-sm text-red-700 font-medium mt-3">
+                Your posted jobs and applications associated with those jobs
+                will also be deleted.
+              </p>
+            )}
+
+            <form onSubmit={handleDeleteAccount} className="mt-5 space-y-4">
+              <div>
+                <label className={labelClass}>
+                  Enter your registered email
+                </label>
+
+                <input
+                  type="email"
+                  value={deleteEmail}
+                  onChange={(e) => setDeleteEmail(e.target.value)}
+                  className={inputClass}
+                  placeholder={profile.email}
+                  required
+                  disabled={deleting}
+                />
+              </div>
+
+              <div>
+                <label className={labelClass}>
+                  Type DELETE to confirm
+                </label>
+
+                <input
+                  type="text"
+                  value={deleteConfirmation}
+                  onChange={(e) => setDeleteConfirmation(e.target.value)}
+                  className={inputClass}
+                  placeholder="DELETE"
+                  required
+                  disabled={deleting}
+                />
+              </div>
+
+              {error && (
+                <p className="text-sm text-red-600">{error}</p>
+              )}
+
+              <div className="flex flex-col sm:flex-row gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowDeleteDialog(false);
+                    setError("");
+                  }}
+                  disabled={deleting}
+                  className="flex-1 px-4 py-3 border border-slate-300 text-slate-700 font-semibold rounded-lg hover:bg-slate-50 disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+
+                <button
+                  type="submit"
+                  disabled={
+                    deleting ||
+                    deleteConfirmation !== "DELETE" ||
+                    deleteEmail.trim().toLowerCase() !==
+                      profile.email.toLowerCase()
+                  }
+                  className="flex-1 px-4 py-3 bg-red-600 hover:bg-red-700 text-white font-semibold rounded-lg disabled:bg-red-300"
+                >
+                  {deleting ? "Deleting..." : "Permanently Delete"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
