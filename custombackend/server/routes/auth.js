@@ -3,7 +3,7 @@ import express from "express";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import crypto from "crypto";
-import nodemailer from "nodemailer";
+import { sendEmail } from "../lib/email.js";
 import { rateLimit } from "express-rate-limit";
 import { OAuth2Client } from "google-auth-library";
 
@@ -56,19 +56,6 @@ function validatePassword(password) {
   return null;
 }
 
-// ============================================
-// EMAIL TRANSPORTER
-// ============================================
-
-const transporter = nodemailer.createTransport({
-  host: process.env.SMTP_HOST,
-  port: Number(process.env.SMTP_PORT || 465),
-  secure: process.env.SMTP_SECURE === "true",
-  auth: {
-    user: process.env.SMTP_USER,
-    pass: process.env.SMTP_PASS,
-  },
-});
 
 // ============================================
 // HASH OTP / RESET TOKEN
@@ -202,7 +189,7 @@ router.post(
       });
 
       try {
-        await transporter.sendMail({
+        await sendEmail({
           from: process.env.EMAIL_FROM,
           to: user.email,
           subject: "Your JobHub Password Reset Code",
@@ -677,7 +664,7 @@ router.post(
       });
 
       try {
-        await transporter.sendMail({
+        await sendEmail({
           from: process.env.EMAIL_FROM,
           to: normalizedEmail,
           subject: "Verify Your JobHub Account",
@@ -808,10 +795,11 @@ router.post(
           otpHash,
           expiresAt,
           attempts: 0,
+          
         },
       });
 
-      await transporter.sendMail({
+      await sendEmail({
         from: process.env.EMAIL_FROM,
         to: normalizedEmail,
         subject: "Your New JobHub Verification Code",

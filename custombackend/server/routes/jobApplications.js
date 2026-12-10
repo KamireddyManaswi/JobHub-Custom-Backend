@@ -1,7 +1,7 @@
 
 import express from "express";
 import multer from "multer";
-import nodemailer from "nodemailer";
+import { sendEmail } from "../lib/email.js";
 import path from "path";
 import fs from "fs";
 import crypto from "crypto";
@@ -15,20 +15,6 @@ import {
 
 const router = express.Router();
 
-// ============================================
-// EMAIL CONFIGURATION
-// Reuse existing Gmail SMTP settings
-// ============================================
-
-const transporter = nodemailer.createTransport({
-  host: process.env.SMTP_HOST,
-  port: Number(process.env.SMTP_PORT || 465),
-  secure: process.env.SMTP_SECURE === "true",
-  auth: {
-    user: process.env.SMTP_USER,
-    pass: process.env.SMTP_PASS,
-  },
-});
 
 // Prevent user-provided text from being interpreted as HTML
 const escapeHtml = (value = "") =>
@@ -88,7 +74,7 @@ const sendApplicationStatusEmail = async (application) => {
   const safeName = escapeHtml(applicantName);
   const safeMessage = escapeHtml(message);
 
-  await transporter.sendMail({
+  await sendEmail({
     from: process.env.EMAIL_FROM,
     to: email,
     subject,
